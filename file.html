@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kelime Kartlarım</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Kelimeler">
+<meta name="theme-color" content="#f5f6fa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101218" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.json">
+<style>
+:root{--bg:#f5f6fa;--card:#fff;--text:#171a24;--muted:#6a7083;--line:#e3e6ee;--main:#4353d9;--soft:#e9ebfd;--ok:#187a4b;--okbg:#def3e7;--no:#b83232;--nobg:#fce5e5;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#101218;--card:#1b1e28;--text:#f0f1f6;--muted:#9da4b8;--line:#2d3140;--main:#5c6bea;--soft:#292e50;--ok:#72d6a2;--okbg:#17382a;--no:#ff9b9b;--nobg:#422125}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 -apple-system,BlinkMacSystemFont,sans-serif}
+main{max-width:560px;min-height:100vh;min-height:100dvh;margin:auto;padding:calc(20px + env(safe-area-inset-top)) 18px calc(100px + env(safe-area-inset-bottom))}
+h1{font-size:28px;margin:0;letter-spacing:-.5px;overflow-wrap:anywhere}h2{font-size:18px;margin:0}
+p{margin:6px 0}.muted{color:var(--muted);font-size:14px}
+button,input,textarea,select{font:inherit;color:inherit}
+button{border:0;border-radius:14px;padding:13px 16px;min-height:46px;background:var(--soft);font-weight:600;cursor:pointer}
+button:disabled{opacity:.45}.primary{background:var(--main);color:#fff}.danger,.no{background:var(--nobg);color:var(--no)}.yes{background:var(--okbg);color:var(--ok)}
+.plain{background:none;padding:8px 0;color:var(--muted)}.wide{width:100%;margin-top:10px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.head{margin-bottom:18px}.section{margin:26px 0 10px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;margin-bottom:12px}
+.big{font-size:44px;font-weight:700;line-height:1.1}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}.stats b{display:block;font-size:22px}
+.item{display:flex;width:100%;text-align:left;align-items:center;justify-content:space-between;gap:12px;background:var(--card);border:1px solid var(--line);margin-bottom:8px;font-weight:400}
+.item span{min-width:0;overflow-wrap:anywhere}.item b,.item small{display:block}.item small{color:var(--muted)}
+.badge{flex:none;border-radius:20px;padding:3px 10px;background:var(--soft);font-size:13px;font-weight:600}
+label{display:block;margin-bottom:14px;font-size:14px;font-weight:600}
+input,textarea,select{display:block;width:100%;margin-top:5px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--card);font-size:16px;font-weight:400}
+textarea{min-height:88px;resize:vertical}.filters{display:grid;gap:4px;margin-bottom:14px}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:center;background:var(--card);border-top:1px solid var(--line);padding:6px 10px calc(6px + env(safe-area-inset-bottom))}
+nav button{flex:1;max-width:180px;background:none;color:var(--muted)}nav button.on{color:var(--text);background:var(--soft)}
+.flash{display:flex;flex-direction:column;justify-content:center;width:100%;min-height:48vh;text-align:center;background:var(--card);border:1px solid var(--line);border-radius:24px;padding:24px;margin:14px 0;font-weight:400;overflow-wrap:anywhere}
+.word{font-size:34px;font-weight:700;line-height:1.2}.meaning{font-size:25px;font-weight:600;margin:18px 0 10px}.example{border-top:1px solid var(--line);margin-top:16px;padding-top:16px;white-space:pre-wrap}
+.answers{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#toast{position:fixed;left:50%;bottom:calc(85px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--text);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;width:max-content;max-width:90%}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<nav id="nav"><button data-a="home">Çalış</button><button data-a="words">Kelimeler</button><button data-a="settings">Yedekleme</button></nav>
+<div id="toast" role="status" hidden></div>
+<input id="file" type="file" accept="application/json,.json" hidden>
+<script>
+'use strict';
+const KEY = 'kelime-kartlarim-v1';
+const DAYS = [0, 1, 3, 7, 14, 30, 60, 120]; // seviye -> kaç gün sonra
+const LEARNED = 3; // bu seviyeden itibaren "Öğrenildi"
+const $ = s => document.querySelector(s);
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const norm = s => String(s).replace(/[Iİı]/g, 'i').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+let blocked = false; // okunamayan verinin üzerine yazmayı önler
+let db = load();
+let view = 'home', deckId = '', editId = '', back = 'home';
+let query = '', filter = '', session = null, toastTimer;
+
+function load() {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) return clean(JSON.parse(raw));
+  } catch (e) {
+    blocked = true;
+    setTimeout(() => alert('Kayıtlar okunamadı. Mevcut veriyi korumak için kaydetme durduruldu. Yedekleme ekranından yedeğini geri yükleyebilirsin.'), 100);
+  }
+  return {version: 1, decks: ['General English', 'Business English', 'ISO Standards'].map(name => ({id: uid(), name})), cards: [], lastBackup: 0};
+}
+function clean(d) {
+  if (!d || !Array.isArray(d.decks) || !Array.isArray(d.cards) || !d.decks.length) throw Error('Geçersiz yedek');
+  const text = v => typeof v === 'string' ? v : '';
+  const num = v => Number.isFinite(v) && v >= 0 ? v : 0;
+  const decks = d.decks.map(x => {
+    if (!x || !text(x.id) || !text(x.name)) throw Error('Geçersiz deste');
+    return {id: x.id, name: x.name};
+  });
+  const ids = new Set(decks.map(x => x.id));
+  const cards = d.cards.map(c => {
+    if (!c || !text(c.id) || !text(c.en) || !text(c.tr) || !ids.has(c.deck)) throw Error('Geçersiz kart');
+    return {id: c.id, deck: c.deck, en: c.en, tr: c.tr, ipa: text(c.ipa), say: text(c.say), ex: text(c.ex),
+      level: Math.min(DAYS.length - 1, Math.floor(num(c.level))), due: num(c.due), seen: num(c.seen), created: num(c.created)};
+  });
+  if (ids.size !== decks.length || new Set(cards.map(c => c.id)).size !== cards.length) throw Error('Yinelenen kayıt');
+  return {version: 1, decks, cards, lastBackup: num(d.lastBackup)};
+}
+function save(next) {
+  if (blocked) { alert('Kaydetme durduruldu. Önce bir yedeği geri yükle.'); return false; }
+  try { localStorage.setItem(KEY, JSON.stringify(next)); db = next; return true; }
+  catch (e) { alert('Kaydedilemedi. Depolama alanı dolu veya kapalı olabilir.'); return false; }
+}
+function change(fn) { const next = JSON.parse(JSON.stringify(db)); fn(next); return save(next); }
+function toast(t) { $('#toast').textContent = t; $('#toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => $('#toast').hidden = true, 2200); }
+
+const inDeck = id => db.cards.filter(c => !id || c.deck === id);
+const dueCards = id => inDeck(id).filter(c => c.due <= Date.now()).sort((a, b) => (!a.seen - !b.seen) || a.due - b.due || a.created - b.created);
+const knownCards = id => inDeck(id).filter(c => c.level > 0);
+const deckName = id => db.decks.find(d => d.id === id)?.name || '';
+const status = c => !c.seen ? 'Yeni' : c.level >= LEARNED ? 'Öğrenildi' : 'Öğreniliyor';
+function dueAfter(level) { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + DAYS[level]).getTime(); }
+function schedule(c, known, practice) {
+  if (!known) { c.level = 0; c.due = Date.now(); }
+  else if (!practice) { c.level = Math.min(c.level + 1, DAYS.length - 1); c.due = dueAfter(c.level); }
+  c.seen = Date.now();
+}
+
+function go(v) { view = v; render(); window.scrollTo(0, 0); }
+function render() {
+  $('#nav').hidden = ['study', 'done', 'edit'].includes(view);
+  document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.a === (view === 'deck' ? 'home' : view)));
+  $('#app').innerHTML = views[view]();
+  if (view === 'words') renderList();
+}
+function stats(id) {
+  const n = {Yeni: 0, 'Öğreniliyor': 0, 'Öğrenildi': 0};
+  inDeck(id).forEach(c => n[status(c)]++);
+  return `<div class="box stats">${Object.entries(n).map(([k, v]) => `<div><b>${v}</b><span class="muted">${k}</span></div>`).join('')}</div>`;
+}
+const field = (id, label, value, extra = '') => `<label>${label}<input id="${id}" value="${esc(value)}" autocomplete="off" ${extra}></label>`;
+
+const views = {
+  home() {
+    const due = dueCards().length, known = knownCards().length;
+    return `<div class="row head"><h1>Kelime Kartlarım</h1><button class="primary" data-a="add">+ Kart</button></div>
+      <div class="box"><p class="muted">Bugün çalışılacak</p><div class="big">${due}</div>
+      <p class="muted">${!db.cards.length ? 'Başlamak için ilk kartını ekle.' : due ? 'Hazır olduğunda başla.' : 'Bugünlük tekrarların tamam.'}</p>
+      <button class="primary wide" data-a="study" ${due ? '' : 'disabled'}>Çalışmaya başla</button>
+      <button class="wide" data-a="practice" ${known ? '' : 'disabled'}>Bildiklerimi tekrar çalış (${known})</button></div>
+      ${stats()}<div class="row section"><h2>Desteler</h2><button data-a="newdeck">+ Deste</button></div>
+      ${db.decks.map(d => `<button class="item" data-a="deck" data-id="${esc(d.id)}"><span><b>${esc(d.name)}</b><small>${inDeck(d.id).length} kart</small></span><span class="badge">${dueCards(d.id).length} tekrar</span></button>`).join('')}`;
+  },
+  deck() {
+    const due = dueCards(deckId).length, known = knownCards(deckId).length;
+    return `<button class="plain" data-a="home">‹ Desteler</button><div class="row head"><h1>${esc(deckName(deckId))}</h1><button class="primary" data-a="add" data-id="${esc(deckId)}">+ Kart</button></div>
+      ${stats(deckId)}<button class="primary wide" data-a="study" data-id="${esc(deckId)}" ${due ? '' : 'disabled'}>Çalış (${due})</button>
+      <button class="wide" data-a="practice" data-id="${esc(deckId)}" ${known ? '' : 'disabled'}>Bildiklerimi tekrar çalış (${known})</button>
+      <button class="wide" data-a="deckwords">Kelimeleri gör</button><button class="wide" data-a="rename">Adını değiştir</button><button class="danger wide" data-a="deldeck">Desteyi sil</button>`;
+  },
+  words() {
+    return `<div class="row head"><h1>Kelimeler</h1><button class="primary" data-a="add" data-id="${esc(filter)}">+ Kart</button></div>
+      <div class="filters"><input id="q" type="search" aria-label="Kelime ara" placeholder="Kelime veya anlam ara" value="${esc(query)}">
+      <select id="filter" aria-label="Deste seç"><option value="">Tüm desteler</option>${options(filter)}</select></div><div id="list"></div>`;
+  },
+  edit() {
+    const c = db.cards.find(x => x.id === editId) || {deck: deckId || db.decks[0].id};
+    return `<button class="plain" data-a="cancel">‹ Vazgeç</button><h1 class="head">${editId ? 'Kartı düzenle' : 'Yeni kart'}</h1><form id="form">
+      ${field('en', 'İngilizce kelime *', c.en, 'required maxlength="200" autocapitalize="off" lang="en"')}
+      ${field('tr', 'Türkçe anlamı *', c.tr, 'required maxlength="500" autocapitalize="off"')}
+      ${field('ipa', 'Telaffuz (IPA)', c.ipa, 'placeholder="/ˈɔːdɪt/" autocapitalize="off" autocorrect="off" spellcheck="false"')}
+      ${field('say', 'Türkçe yaklaşık okunuşu', c.say, 'placeholder="odit" autocapitalize="off" autocorrect="off" spellcheck="false"')}
+      <label>Örnek cümle<textarea id="ex" lang="en">${esc(c.ex)}</textarea></label>
+      <label>Deste<select id="deck">${options(c.deck)}</select></label>
+      <button class="primary wide" type="submit">Kaydet</button>
+      ${editId ? '<button class="danger wide" type="button" data-a="delcard">Kartı sil</button>' : '<button class="wide" type="submit" value="more">Kaydet ve yeni ekle</button>'}</form>`;
+  },
+  study() {
+    const c = db.cards.find(x => x.id === session.queue[0]);
+    return `<div class="row"><button class="plain" data-a="home">‹ Bitir</button><span class="muted">${session.practice ? 'Serbest tekrar · ' : ''}${session.queue.length} kart kaldı</span></div>
+      <button class="flash" data-a="flip"><span class="muted">${esc(deckName(c.deck))}</span><span class="word" lang="en">${esc(c.en)}</span>
+      ${session.flipped ? `<span class="meaning">${esc(c.tr)}</span>${c.ipa ? `<span>${esc(c.ipa)}</span>` : ''}${c.say ? `<span class="muted">Okunuşu: ${esc(c.say)}</span>` : ''}${c.ex ? `<span class="example" lang="en">${esc(c.ex)}</span>` : ''}` : ''}</button>
+      ${session.flipped ? '<div class="answers"><button class="no" data-a="no">Bilmiyorum</button><button class="yes" data-a="yes">Biliyorum</button></div>' : '<button class="primary wide" data-a="flip">Cevabı göster</button>'}`;
+  },
+  done() {
+    return `<div class="box" style="text-align:center;margin-top:20vh"><h1>Tamamlandı</h1><p>${session.total} kart çalıştın.</p><p class="muted">${session.missed.size ? session.missed.size + ' kartta en az bir kez zorlandın.' : 'Hepsini ilk seferde bildin.'}</p><button class="primary wide" data-a="home">Ana ekrana dön</button></div>`;
+  },
+  settings() {
+    return `<h1 class="head">Yedekleme</h1><div class="box"><h2>Verilerin</h2><p>${db.cards.length} kart, ${db.decks.length} deste</p><p class="muted">Son yedek: ${db.lastBackup ? new Date(db.lastBackup).toLocaleString('tr-TR') : 'Henüz alınmadı'}</p>
+      <button class="primary wide" data-a="export">Yedeği dışarı aktar</button><button class="wide" data-a="import">Yedekten geri yükle</button></div>
+      <p class="muted">Kartların yalnızca bu cihazda saklanır. Uygulamayı ana ekrandan silmek kartlarını da silebilir; düzenli yedek al.</p>`;
+  }
+};
+function options(sel) { return db.decks.map(d => `<option value="${esc(d.id)}" ${d.id === sel ? 'selected' : ''}>${esc(d.name)}</option>`).join(''); }
+function renderList() {
+  const q = norm(query.trim());
+  const list = inDeck(filter).filter(c => norm([c.en, c.tr, c.ex, c.say].join(' ')).includes(q)).sort((a, b) => a.en.localeCompare(b.en, 'en'));
+  $('#list').innerHTML = `<p class="muted">${list.length} kelime</p>` + (list.map(c => `<button class="item" data-a="edit" data-id="${esc(c.id)}"><span><b>${esc(c.en)}</b><small>${esc(c.tr)}</small></span><span class="badge">${status(c)}</span></button>`).join('') || '<div class="box">Gösterilecek kelime yok.</div>');
+}
+function start(id, practice) {
+  let cards = practice ? knownCards(id) : dueCards(id);
+  if (practice) cards = cards.map(c => [Math.random(), c]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+  if (!cards.length) return go('home');
+  session = {queue: cards.map(c => c.id), total: cards.length, practice, flipped: false, missed: new Set()};
+  go('study');
+}
+function answer(known) {
+  const id = session.queue[0];
+  // Serbest tekrarda unutulan kart, aynı oturumda bilinince normal takvime döner.
+  const practice = session.practice && !session.missed.has(id);
+  if (!change(d => schedule(d.cards.find(c => c.id === id), known, practice))) return;
+  session.queue.shift();
+  if (!known) { session.missed.add(id); session.queue.splice(Math.min(3, session.queue.length), 0, id); }
+  session.flipped = false;
+  go(session.queue.length ? 'study' : 'done');
+}
+function askDeck(old = '') {
+  const name = prompt('Deste adı', old)?.trim();
+  if (!name || name === old) return '';
+  if (db.decks.some(d => d.name !== old && norm(d.name) === norm(name))) { alert('Bu adda bir deste zaten var.'); return ''; }
+  return name.slice(0, 80);
+}
+async function exportData() {
+  const now = Date.now(), d = new Date();
+  const name = `kelime-yedek-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`;
+  const file = new File([JSON.stringify({...db, lastBackup: now}, null, 2)], name, {type: 'application/json'});
+  let shared = false;
+  if (navigator.canShare?.({files: [file]})) {
+    try { await navigator.share({files: [file]}); shared = true; }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
+  if (!shared) {
+    const a = document.createElement('a'), url = URL.createObjectURL(file);
+    a.href = url; a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+  change(x => { x.lastBackup = now; }); if (view === 'settings') render();
+}
+
+const actions = {
+  home: () => go('home'), words: () => go('words'), settings: () => go('settings'),
+  deck: id => { deckId = id; go('deck'); },
+  deckwords: () => { filter = deckId; query = ''; go('words'); },
+  add: id => { back = view; editId = ''; deckId = id || ''; go('edit'); },
+  edit: id => { back = 'words'; editId = id; go('edit'); },
+  cancel: () => go(back),
+  newdeck: () => { const name = askDeck(); if (name && change(d => d.decks.push({id: uid(), name}))) render(); },
+  rename: () => { const name = askDeck(deckName(deckId)); if (name && change(d => { d.decks.find(x => x.id === deckId).name = name; })) render(); },
+  deldeck: () => {
+    if (db.decks.length === 1) return alert('En az bir deste kalmalı.');
+    if (!confirm(`"${deckName(deckId)}" destesi ve içindeki ${inDeck(deckId).length} kart kalıcı olarak silinsin mi?`)) return;
+    if (change(d => { d.decks = d.decks.filter(x => x.id !== deckId); d.cards = d.cards.filter(c => c.deck !== deckId); })) { if (filter === deckId) filter = ''; deckId = ''; go('home'); }
+  },
+  delcard: () => { if (confirm('Bu kart kalıcı olarak silinsin mi?') && change(d => { d.cards = d.cards.filter(c => c.id !== editId); })) { go(back); toast('Kart silindi'); } },
+  study: id => start(id, false), practice: id => start(id, true),
+  flip: () => { session.flipped = !session.flipped; render(); },
+  yes: () => answer(true), no: () => answer(false),
+  export: exportData, import: () => $('#file').click()
+};
+document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && !b.disabled) actions[b.dataset.a](b.dataset.id); });
+document.addEventListener('input', e => {
+  if (e.target.id === 'q') { query = e.target.value; renderList(); }
+  if (e.target.id === 'filter') { filter = e.target.value; renderList(); }
+});
+document.addEventListener('submit', e => {
+  e.preventDefault();
+  const v = Object.fromEntries(['en', 'tr', 'ipa', 'say', 'ex', 'deck'].map(k => [k, $('#' + k).value.trim()]));
+  if (!v.en || !v.tr) return alert('İngilizce kelime ve Türkçe anlam gerekli.');
+  if (db.cards.some(c => c.id !== editId && c.deck === v.deck && norm(c.en) === norm(v.en)) && !confirm('Bu kelime destede zaten var. Yine de kaydedilsin mi?')) return;
+  const ok = change(d => {
+    if (editId) Object.assign(d.cards.find(c => c.id === editId), v);
+    else d.cards.push({id: uid(), ...v, level: 0, due: 0, seen: 0, created: Date.now()});
+  });
+  if (!ok) return;
+  if (e.submitter?.value === 'more') { deckId = v.deck; go('edit'); $('#en').focus(); }
+  else { if (back === 'deck') deckId = v.deck; go(back); }
+  toast('Kart kaydedildi');
+});
+$('#file').addEventListener('change', async e => {
+  const file = e.target.files[0]; e.target.value = '';
+  if (!file) return;
+  try {
+    const next = clean(JSON.parse(await file.text()));
+    if (!confirm(`Yedekte ${next.cards.length} kart var. Mevcut tüm kartların bu yedekle değiştirilsin mi?`)) return;
+    const was = blocked; blocked = false;
+    if (save(next)) { filter = deckId = query = ''; go('home'); toast('Yedek geri yüklendi'); } else blocked = was;
+  } catch (err) { alert('Bu dosya geçerli bir yedek değil. Mevcut kartların değişmedi.'); }
+});
+document.addEventListener('visibilitychange', () => { if (!document.hidden && ['home', 'deck'].includes(view)) render(); });
+
+// Ana ekran simgesi: ayrıca resim dosyası gerekmez.
+try {
+  const c = document.createElement('canvas'); c.width = c.height = 180;
+  const x = c.getContext('2d'); x.fillStyle = '#4353d9'; x.fillRect(0, 0, 180, 180);
+  x.fillStyle = '#fff'; x.font = 'bold 82px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('Aa', 90, 94);
+  const l = document.createElement('link'); l.rel = 'apple-touch-icon'; l.href = c.toDataURL('image/png'); document.head.append(l);
+} catch (e) {}
+navigator.storage?.persist?.().catch(() => {});
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+render();
+</script>
+</body>
+</html>

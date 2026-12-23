@@ -1,0 +1,10 @@
+{
+  "name": "Kelime Kartlarım",
+  "short_name": "Kelimeler",
+  "lang": "tr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f5f6fa",
+  "theme_color": "#f5f6fa"
+}
